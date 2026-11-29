@@ -57,6 +57,16 @@ class RedFlagTests(unittest.TestCase):
         self.assertEqual(r['verdict'], 'skip')
         self.assertTrue(r['flags'][0]['title'].startswith('Major absence'))
 
+    def test_cold_model_side_is_a_skip(self):
+        g = game(home_p=.81, okc_ask=.71, mia_ask=.30)
+        g['profiles'] = {'home': {'ortg_10': 108., 'drtg_10': 115.4}, 'away': {'ortg_10': 109., 'drtg_10': 116.5}}
+        r = red_flags(g, NOW)
+        self.assertEqual(r['verdict'], 'skip')
+        self.assertEqual(r['flags'][0]['code'], 'model_side_cold')
+        self.assertIn('-7.4', r['flags'][0]['title'])
+        g['profiles']['home']['drtg_10'] = 109.
+        self.assertEqual(red_flags(g, NOW)['verdict'], 'clear')
+
     def test_injured_opponent_is_only_a_note(self):
         r = red_flags(game(home_p=.70, okc_ask=.62, mia_ask=.40, mia_players=INJURED_OKC), NOW)
         self.assertEqual(r['model_team'], 'OKC')

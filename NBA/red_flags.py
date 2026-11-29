@@ -27,6 +27,7 @@ HEAVY_OUT_MINUTES = 30    # several rotation players out, even if none is a star
 SEVERE_OUT_MINUTES = 50   # star out plus this many total minutes: skip
 LATE_DROP = .03           # model's own number fell this much from its recent high
 BIG_GAP = .15
+COLD_NET = -3.           # model side's last-10 net rating (points per 100 possessions) at or below this: skip
 TRAIL_HOURS = 12
 QUOTE_MAX_AGE = 90
 TRAIL_FILE = 'forecast-trail.json'
@@ -132,6 +133,16 @@ def red_flags(game, now, trail=None):
                 'The model\'s own number for %s fell %.0f pts in the last %dh' % (model_team, drop*100, TRAIL_HOURS),
                 'From %.0f%% to %.0f%%. A late drop usually means injury or lineup news that the model only partly catches. '
                 'In the recorded sample, 1 of 5 such trades won.' % (max(recent)*100, probs[model_team]*100))
+    profiles = game.get('profiles') or {}
+    net = {game[s]: profiles[s]['ortg_10']-profiles[s]['drtg_10'] for s in ('home', 'away')
+           if isinstance((profiles.get(s) or {}).get('ortg_10'), (int, float)) and isinstance(profiles[s].get('drtg_10'), (int, float))}
+    if model_team in net and net[model_team] <= COLD_NET:
+        opponent = game['away'] if model_team == game['home'] else game['home']
+        add('skip', 'model_side_cold', model_team,
+            '%s is cold: net rating %+.1f over its last 10 games' % (model_team, net[model_team]),
+            'Opponent: %s. The model leans on Elo and longer-window ratings that lag a slump, so it keeps backing '
+            'struggling teams. Recorded trades where the model\'s side was at %g or worse won 1 of 6, plus CHA vs BKN on Nov 28.'
+            % ('%+.1f' % net[opponent] if opponent in net else 'unknown', COLD_NET))
     if model_team and gaps[model_team] >= BIG_GAP:
         add('caution', 'large_model_market_gap', model_team, 'Model and Kalshi disagree by %.0f pts on %s' % (gaps[model_team]*100, model_team),
             'Large gaps did not win more often than small ones. Find the reason (injury, rest, lineup news) before buying; '
