@@ -103,6 +103,13 @@ class RedFlagTests(unittest.TestCase):
         old = [[(NOW-timedelta(hours=20)).isoformat(), .90]]
         self.assertNotIn('model_dropped_late', [f['code'] for f in red_flags(game(home_p=.70, okc_ask=.62, mia_ask=.40), NOW, old)['flags']])
 
+    def test_late_drop_ignores_a_different_model(self):
+        g = game(home_p=.70, okc_ask=.62, mia_ask=.40); g['model_id'] = 'new'
+        trail = [[(NOW-timedelta(hours=3)).isoformat(), .77, 'old'], [(NOW-timedelta(hours=1)).isoformat(), .70, 'new']]
+        self.assertNotIn('model_dropped_late', [f['code'] for f in red_flags(g, NOW, trail)['flags']])
+        trail.append([(NOW-timedelta(minutes=30)).isoformat(), .75, 'new'])
+        self.assertIn('model_dropped_late', [f['code'] for f in red_flags(g, NOW, trail)['flags']])
+
     def test_big_gap_and_underdog(self):
         r = red_flags(game(home_p=.45, okc_ask=.28, mia_ask=.74), NOW)
         self.assertEqual(r['model_team'], 'OKC')
@@ -137,7 +144,7 @@ class RedFlagTests(unittest.TestCase):
             update_trail(d, rows, NOW+timedelta(seconds=60))
             trail = load_trail(d)
             self.assertEqual(list(trail), ['1'])
-            self.assertEqual([p for _, p in trail['1']], [.6, .58])
+            self.assertEqual([pt[1] for pt in trail['1']], [.6, .58])
             self.assertEqual(json.loads((Path(d)/'forecast-trail.json').read_text()), trail)
 
 

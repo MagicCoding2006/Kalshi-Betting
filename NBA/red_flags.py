@@ -125,7 +125,9 @@ def red_flags(game, now, trail=None):
 
     if model_team and trail:
         since = now - timedelta(hours=TRAIL_HOURS)
-        recent = [p if model_team == game['home'] else 1-p for at, p in trail if instant(at) >= since]
+        model_id = game.get('model_id')   # a retrained model's numbers are not news: compare a model with itself
+        recent = [pt[1] if model_team == game['home'] else 1-pt[1] for pt in trail
+                  if instant(pt[0]) >= since and (model_id is None or (len(pt) > 2 and pt[2] == model_id))]
         if recent and max(recent)-probs[model_team] >= LATE_DROP:
             drop = max(recent)-probs[model_team]
             injured = bool(teams[model_team]['key_out'] or teams[model_team]['key_uncertain'])
@@ -180,9 +182,12 @@ def update_trail(directory, rows, now, recordings=None):
         if not gid or instant(item['tipoff']) < now-timedelta(days=1):
             continue
         points = trail.get(gid, [])
+        model_id = item.get('model_id')
         if isinstance(p, (int, float)) and instant(item['tipoff']) > now:
-            if not points or (now-instant(points[-1][0])).total_seconds() >= 300 or abs(points[-1][1]-p) >= .005:
-                points.append([now.isoformat(), p])
+            last = points[-1] if points else None
+            if (not last or (last[2] if len(last) > 2 else None) != model_id
+                    or (now-instant(last[0])).total_seconds() >= 300 or abs(last[1]-p) >= .005):
+                points.append([now.isoformat(), p, model_id])
         if points:
             keep[gid] = [pt for pt in points if instant(pt[0]) >= now-timedelta(hours=36)][-500:]
     atomic_json(path, keep)
@@ -201,7 +206,7 @@ def _bootstrap(db_path, rows, now):
             since = (now-timedelta(hours=TRAIL_HOURS)).isoformat()
             for gid in ids:
                 bucket = None
-                for at, body in db.execute("""SELECT f.recorded_at,p.body FROM forecasts f JOIN payloads p ON p.hash=f.payload_hash
+                for at, model_id, body in db.execute("""SELECT f.recorded_at,f.model_id,p.body FROM forecasts f JOIN payloads p ON p.hash=f.payload_hash
                         WHERE f.game_id=? AND f.kind='issued_pregame' AND f.recorded_at>=? ORDER BY f.recorded_at""", (gid, since)):
                     b = instant(at).timestamp()//600
                     if b == bucket:
@@ -209,7 +214,7 @@ def _bootstrap(db_path, rows, now):
                     bucket = b
                     p = (json.loads(zlib.decompress(body)).get('prediction') or {}).get('home_win_probability')
                     if isinstance(p, (int, float)):
-                        trail.setdefault(gid, []).append([at, p])
+                        trail.setdefault(gid, []).append([at, p, model_id])
         finally:
             db.close()
     except sqlite3.Error:
