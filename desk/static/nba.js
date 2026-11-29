@@ -372,6 +372,9 @@ if(typeof document!=='undefined') {
       if(saved){state.riskSettings={...NBARisk.defaults,...Object.fromEntries(Object.entries(saved.settings||{}).filter(([k])=>k in NBARisk.defaults))};state.riskPositions=Array.isArray(saved.positions)?saved.positions.filter(p=>p&&typeof p==='object'):[];state.riskHitRates=saved.hit_rates||{};state.stopPlans=saved.stop_plans&&typeof saved.stop_plans==='object'?saved.stop_plans:{};if(saved.version!==2){state.riskSettings={...state.riskSettings,sizing_mode:'scalp',scalp_hit_rate:null,kelly_fraction:1,max_game_fraction:1,max_total_fraction:1};saveRisk();}$('nba-risk-message').textContent='Planner restored. Choose your maximum loss per game and verify the scalp hit-rate assumption. Tracked positions are preserved.';}
     }catch(error){$('nba-risk-message').textContent='Saved planner values could not be read. Enter balances before using the example settings.';}
     for(const p of state.riskPositions){if(p.state!=='closed'&&p.dynamic_exits===undefined){p.dynamic_exits=true;p.dynamic_started_at=new Date().toISOString();p.initial_target_bid=p.target_bid;}}
+    // One-time upgrade of untouched old exit defaults (-5c stop, +10c target, 20 minutes) to the backtested -25c / +40c / 240 minutes.
+    const r=state.riskSettings,oldDefaults=r&&r.stop_move===.05&&r.target_move===.1&&r.hold_minutes===20;
+    if(oldDefaults){state.riskSettings={...r,stop_move:NBARisk.defaults.stop_move,target_move:NBARisk.defaults.target_move,hold_minutes:NBARisk.defaults.hold_minutes};saveRisk();}
     if(state.riskPositions.length)saveRisk();
     fillRiskForm();
   }
