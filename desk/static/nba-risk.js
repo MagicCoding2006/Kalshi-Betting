@@ -1,6 +1,6 @@
 'use strict';
 const NBARisk=(()=>{
-  const defaults={equity:1000,cash:1000,other_exposure:0,sizing_mode:'scalp',scalp_hit_rate:null,kelly_fraction:1,max_game_fraction:1,max_total_fraction:1,probability_buffer:.02,minimum_edge:.03,stop_move:.05,target_move:.10,gap_move:.02,max_contracts:10000,hold_minutes:20,slippage:.005,max_loss_fraction:null,risk_loss_basis:'full_loss',max_model_market_gap:.15};
+  const defaults={equity:1000,cash:1000,other_exposure:0,sizing_mode:'scalp',scalp_hit_rate:null,kelly_fraction:1,max_game_fraction:1,max_total_fraction:1,probability_buffer:.02,minimum_edge:.03,stop_move:.25,target_move:.40,gap_move:.02,max_contracts:10000,hold_minutes:240,slippage:.005,max_loss_fraction:null,risk_loss_basis:'full_loss',max_model_market_gap:.15};
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const money=v=>Number.isFinite(v)?v.toLocaleString('en-US',{style:'currency',currency:'USD'}):'—';
   const pct=v=>Number.isFinite(v)?(v>0&&v<.0001?'<0.01%':(v*100).toFixed(2)+'%'):'—';

@@ -174,3 +174,10 @@ test('red flags render a skip verdict with key absences, and the filter hides sk
   assert.deepEqual(ui.filtered([g,ok,game()],snapshot,now,{filter:'unflagged'}).map(x=>x.game_id),['2']);
   assert.equal(ui.redFlagsMarkup(game()),'');
 });
+test('dip entry signals render with their status and stay escaped',()=>{
+  const g=game();g.dip_entry={status:'buy',team:'DAL',pregame_ask:.45,pregame_probability:.6,current_ask:.34,stop:.14,title:'Dip entry: DAL at 34¢',detail:'Buy <now>',evidence:'Backtest'};
+  const html=ui.card(g,snapshot,now);
+  assert.ok(html.includes('Dip entry · buy signal'));assert.ok(html.includes('stop 14.0¢'));assert.ok(html.includes('Buy &lt;now&gt;'));
+  g.dip_entry.status='missed';assert.ok(ui.dipEntryMarkup(g).includes('price fell too far'));
+  assert.equal(ui.dipEntryMarkup(game()),'');
+});

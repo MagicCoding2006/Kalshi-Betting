@@ -12,7 +12,7 @@ Re-check the tiers as more games are recorded.
 import json
 import sqlite3
 import zlib
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .data import atomic_json, instant
@@ -28,6 +28,14 @@ SEVERE_OUT_MINUTES = 50   # star out plus this many total minutes: skip
 LATE_DROP = .03           # model's own number fell this much from its recent high
 BIG_GAP = .15
 COLD_NET = -3.           # model side's last-10 net rating (points per 100 possessions) at or below this: skip
+FAVORITE = .50           # model side priced at/above this is a favorite
+FAVORITE_GAP_SKIP = .05  # model likes a favorite by this much: skip (Kalshi 1-minute backtest, 2 seasons)
+FAVORITE_GAP_CAUTION = .03
+DIP = .10                # in-game dip entry for underdogs the model liked pregame
+DIP_STOP = .20
+DIP_MIN_GAP = .05
+DIP_MAX_DEPTH = .15      # deeper dips lost money in the backtest (20c dips: about -9c)
+DIP_LAST_Q2_CLOCK = 360  # window: Q1 and the first half of Q2 (backtest: first 48 minutes after scheduled tip)
 TRAIL_HOURS = 12
 QUOTE_MAX_AGE = 90
 TRAIL_FILE = 'forecast-trail.json'
@@ -149,10 +157,18 @@ def red_flags(game, now, trail=None):
         add('caution', 'large_model_market_gap', model_team, 'Model and Kalshi disagree by %.0f pts on %s' % (gaps[model_team]*100, model_team),
             'Large gaps did not win more often than small ones. Find the reason (injury, rest, lineup news) before buying; '
             'if you cannot explain it, pass.')
+    if model_team and asks[model_team] >= FAVORITE and gaps[model_team] >= FAVORITE_GAP_CAUTION:
+        skip = gaps[model_team] >= FAVORITE_GAP_SKIP
+        add('skip' if skip else 'caution', 'model_likes_favorite', model_team,
+            'Model likes the favorite %s at %.0f¢ (%+.0f pts)' % (model_team, asks[model_team]*100, gaps[model_team]*100),
+            'Backtest on real Kalshi prices: when the model favored a 50¢+ team by 5+ pts, holding lost 7.3¢ (2025-26, 176 trades) '
+            'and 7.7¢ (2026-27, 51) per contract, and 44% lost 40¢ or more. By 3-5 pts it still lost 4-6¢. '
+            'All favorites without the model lost only about 2.7¢, so this signal is worse than none.')
     if model_team and asks[model_team] < .5:
         add('note', 'underdog', model_team, '%s is the underdog at %.0f¢' % (model_team, asks[model_team]*100),
-            'Underdogs rarely bounce back to your entry once they fall behind. Plan to hold to the end at a smaller size, '
-            'or skip if you intend to sell on a bounce.')
+            'Best backtested plan: do not buy pregame. If %s falls 10¢+ below its pregame price in the first half, buy the dip, '
+            'set a stop 20¢ under that entry (act on settled prices), and hold to the end. That made +4.1¢ (174 trades, 2025-26) '
+            'and +9.2¢ (30, 2026-27) per contract; paper-test it before sizing up.' % model_team)
 
     reported = bool(rotations) and all(not (rotations.get(side) or {}).get('injury_missing', True) for side in ('home', 'away'))
     if not reported:
@@ -220,3 +236,83 @@ def _bootstrap(db_path, rows, now):
     except sqlite3.Error:
         return {}
     return trail
+
+
+_PREGAME_ASKS = {}
+
+
+def pregame_asks(directory, game):
+    """Cheapest last recorded pregame buy ask per team (YES or opposite NO route). Cached after tipoff."""
+    gid = game.get('game_id')
+    if gid in _PREGAME_ASKS:
+        return _PREGAME_ASKS[gid]
+    path = Path(directory)/'recordings.sqlite3'
+    if not gid or not path.exists():
+        return {}
+    tip = game['tipoff']
+    asks = {}
+    try:
+        db = sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True, timeout=5)
+        try:
+            for yes_team, yes_ask, no_ask in db.execute("""SELECT m.yes_team,b.yes_ask,b.no_ask FROM books b JOIN markets m ON m.ticker=b.ticker
+                    WHERE b.id IN (SELECT max(id) FROM books WHERE game_id=? AND observed_at<? AND yes_ask IS NOT NULL AND no_ask IS NOT NULL GROUP BY ticker)""",
+                    (gid, tip)):
+                if yes_team not in (game['home'], game['away']):
+                    continue
+                other = game['away'] if yes_team == game['home'] else game['home']
+                for team_, ask in ((yes_team, yes_ask), (other, no_ask)):
+                    if isinstance(ask, (int, float)) and 0 < ask < 1 and (team_ not in asks or ask < asks[team_]):
+                        asks[team_] = ask
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return {}
+    if asks and instant(tip) <= datetime.now(timezone.utc):
+        _PREGAME_ASKS[gid] = asks
+    return asks
+
+
+def dip_entry(game, now, pregame):
+    """Live buy-the-dip check for an underdog the model liked pregame (backtested on Kalshi 1-minute prices)."""
+    prediction = game.get('pregame_prediction') or {}
+    home_p = prediction.get('home_win_probability')
+    live = game.get('live_score') or {}
+    if not isinstance(home_p, (int, float)) or not pregame or game.get('game_phase') != 'started':
+        return None
+    candidates = []
+    for code in (game['home'], game['away']):
+        p = home_p if code == game['home'] else 1-home_p
+        ask = pregame.get(code)
+        if ask is not None and ask < FAVORITE and p-ask >= DIP_MIN_GAP:
+            candidates.append((p-ask, code, p, ask))
+    if not candidates:
+        return None
+    gap, code, p, pre_ask = max(candidates)
+    trigger = round(pre_ask-DIP, 2)
+    current = best_asks(game, now).get(code)
+    period = live.get('period')
+    base = {'team': code, 'pregame_ask': pre_ask, 'pregame_probability': p, 'pregame_gap': gap,
+            'trigger_ask': trigger, 'current_ask': current, 'period': period,
+            'evidence': 'Backtest (real Kalshi 1-minute prices, out-of-sample model): +4.1¢/contract over 174 trades in 2025-26 and '
+                        '+9.2¢ over 30 in 2026-27, holding to the end with the stop. Small edge, not proven; paper-test first.'}
+    clock = live.get('clock_seconds')
+    in_window = period == 1 or (period == 2 and isinstance(clock, (int, float)) and clock >= DIP_LAST_Q2_CLOCK)
+    if not in_window:
+        return {**base, 'status': 'expired', 'title': 'Dip-entry window closed for %s' % code,
+                'detail': 'The dip entry is only tested in Q1 and the first half of Q2.'}
+    if current is not None and current < round(pre_ask-DIP_MAX_DEPTH, 2):
+        return {**base, 'status': 'missed', 'title': 'Too far: %s fell to %.0f¢ (pregame %.0f¢)' % (code, current*100, pre_ask*100),
+                'detail': 'The tested entry is the first 10-15¢ dip. Deeper drops lost money in the backtest (about -9¢ per contract '
+                          'at 20¢ dips), so this is not a dip entry. Skip unless it comes back up into the %.0f-%.0f¢ range.'
+                          % (round(pre_ask-DIP_MAX_DEPTH, 2)*100, trigger*100)}
+    if current is not None and current <= trigger:
+        return {**base, 'status': 'buy', 'stop': round(current-DIP_STOP, 2),
+                'title': 'Dip entry: %s at %.0f¢ (pregame %.0f¢)' % (code, current*100, pre_ask*100),
+                'detail': 'Buy at the ask, set a stop at %.0f¢ (act when the price settles there, not on a 1-second spike), '
+                          'and hold to the end. No small take-profit: early exits cost more than they saved in the backtest.'
+                          % (max(.01, current-DIP_STOP)*100)}
+    return {**base, 'status': 'watching',
+            'title': 'Watching %s for a dip to %.0f¢ or lower' % (code, trigger*100),
+            'detail': 'Pregame the model liked underdog %s (%.0f%% vs %.0f¢). Current ask %s. The signal turns on if the ask '
+                      'falls to %.0f-%.0f¢ during Q1 or the first half of Q2.' % (code, p*100, pre_ask*100, '%.0f¢' % (current*100) if current else 'unavailable',
+                      round(pre_ask-DIP_MAX_DEPTH, 2)*100, trigger*100)}

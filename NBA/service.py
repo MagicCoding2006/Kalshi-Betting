@@ -96,12 +96,15 @@ def public_snapshot(directory=DATA, now=None):
     except sqlite3.Error as exc:
         quotes,contracts={},{};result['quote_feed_errors'].append(str(exc))
     overlay_quotes(result,now,quotes,contracts)
-    from .red_flags import red_flags,load_trail
+    from .red_flags import red_flags,load_trail,pregame_asks,dip_entry
     try:trail=load_trail(directory)
     except (OSError,ValueError):trail={}
     for game in result['games']:
         if game.get('home') and game.get('away') and game.get('tipoff') and instant(game['tipoff'])>now:
             game['red_flags']=red_flags(game,now,trail.get(game.get('game_id')))
+        elif game.get('game_phase')=='started' and game.get('pregame_prediction'):
+            signal=dip_entry(game,now,pregame_asks(directory,game))
+            if signal:game['dip_entry']=signal
     result['board_today']=now.astimezone(ZoneInfo('America/Indiana/Indianapolis')).date().isoformat()
     try:source=load_daily_source(directory,now)
     except sqlite3.Error as exc:
