@@ -179,3 +179,29 @@ class FavoriteAndDipTests(unittest.TestCase):
         self.assertEqual(dip_entry(self.live(.34, period=2, clock=200.), NOW, pre)['status'], 'expired')
         self.assertEqual(dip_entry(self.live(.34, period=2, clock=500.), NOW, pre)['status'], 'buy')
         self.assertIsNone(dip_entry(self.live(.34), NOW, {'OKC': .58, 'MIA': .43}))   # model liked a favorite: no dip entry
+
+
+class GamePlanTests(unittest.TestCase):
+    def plan(self, **kw):
+        from NBA.red_flags import red_flags, game_plan
+        g = game(**kw); g['game_phase'] = 'pregame'; g['red_flags'] = red_flags(g, NOW)
+        return game_plan(g, NOW)
+
+    def test_pregame_actions(self):
+        self.assertEqual(self.plan(home_p=.73, okc_ask=.66, mia_ask=.35)['action'], 'skip')        # model-liked favorite
+        watch = self.plan(home_p=.48, okc_ask=.40, mia_ask=.61)                                    # model-liked underdog
+        self.assertEqual(watch['action'], 'watch')
+        self.assertIn('25¢-30¢', watch['headline'])
+        self.assertEqual(self.plan(home_p=.64, okc_ask=.62, mia_ask=.40)['action'], 'pass')        # tiny edge
+        q = [player('star', 35, 2, 'questionable')] + [player('b%d' % i, 26-i*2, .5-i*.1) for i in range(7)]
+        self.assertEqual(self.plan(home_p=.64, okc_ask=.62, mia_ask=.40, okc_players=q)['action'], 'check')
+
+    def test_live_and_finished_games(self):
+        from NBA.red_flags import game_plan
+        g = game(); g.update(game_phase='started', dip_entry={'status': 'buy', 'team': 'OKC', 'current_ask': .34, 'stop': .14})
+        p = game_plan(g, NOW)
+        self.assertEqual(p['action'], 'buy'); self.assertIn('34¢', p['headline']); self.assertIn('14¢', p['detail'])
+        g['game_phase'] = 'final'
+        self.assertIsNone(game_plan(g, NOW))
+        g = game(); g.update(game_phase='pregame', tipoff=(NOW-timedelta(minutes=2)).isoformat())
+        self.assertEqual(game_plan(g, NOW)['action'], 'pass')

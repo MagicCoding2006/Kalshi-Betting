@@ -316,3 +316,44 @@ def dip_entry(game, now, pregame):
             'detail': 'Pregame the model liked underdog %s (%.0f%% vs %.0f¢). Current ask %s. The signal turns on if the ask '
                       'falls to %.0f-%.0f¢ during Q1 or the first half of Q2.' % (code, p*100, pre_ask*100, '%.0f¢' % (current*100) if current else 'unavailable',
                       round(pre_ask-DIP_MAX_DEPTH, 2)*100, trigger*100)}
+
+
+ORDER = ('buy', 'watch', 'check', 'wait', 'pass', 'skip')
+
+
+def game_plan(game, now):
+    """One plain-language action per game, built from the red flags and the live dip check."""
+    phase = game.get('game_phase')
+    if phase in ('final', 'postponed', 'canceled'):
+        return None
+    c = lambda v: '%.0f¢' % (v*100)
+    plan = lambda action, headline, detail='': {'action': action, 'headline': headline, 'detail': detail}
+    if phase == 'started':
+        d = game.get('dip_entry')
+        if d and d['status'] == 'buy':
+            return plan('buy', 'Buy %s now at %s or less' % (d['team'], c(d['current_ask'])),
+                        'Stop at %s: sell if the price settles there. Then hold to the end; no small take-profit.' % c(max(.01, d['stop'])))
+        if d and d['status'] == 'watching':
+            return plan('watch', 'Buy %s only if it drops to %s-%s' % (d['team'], c(d['pregame_ask']-DIP_MAX_DEPTH), c(d['trigger_ask'])),
+                        'Only during Q1 or the first half of Q2. Now %s.' % (c(d['current_ask']) if d.get('current_ask') else 'no quote'))
+        if d and d['status'] == 'missed':
+            return plan('pass', 'No trade: %s fell too far' % d['team'], 'Deeper drops lost money in testing.')
+        return plan('pass', 'No trade setup', 'Game in progress. Manage any position you already hold with its stop.')
+    if game.get('tipoff') and instant(game['tipoff']) <= now:
+        return plan('pass', 'Tipping off: pregame window closed', 'Live signals appear once the score feed shows the game in progress.')
+    r = game.get('red_flags') or {}
+    first = lambda level: next((f for f in r.get('flags', []) if f['level'] == level), None)
+    if r.get('verdict') == 'skip':
+        return plan('skip', 'Skip: ' + first('skip')['title'])
+    if r.get('verdict') == 'unchecked' or not r:
+        return plan('wait', 'Wait: injury report or prices not in yet', 'Check back closer to tipoff.')
+    team, gap, ask = r.get('model_team'), r.get('model_gap'), r.get('model_ask')
+    caution = first('caution')
+    if team and ask is not None and ask < FAVORITE and gap >= DIP_MIN_GAP:
+        return plan('watch', "Don't buy before tip. After tip, watch %s for a dip to about %s-%s" % (team, c(ask-DIP_MAX_DEPTH), c(ask-DIP)),
+                    'The exact range is set from the price at tipoff; the card turns into a buy signal when it hits.'
+                    + (' Check first: %s.' % caution['title'] if caution else ''))
+    if caution:
+        return plan('check', 'Check first: ' + caution['title'], caution['detail'])
+    return plan('pass', 'No trade: no edge worth taking',
+                'Model %s %+.0f pts vs Kalshi.' % (team, gap*100) if team and gap is not None else '')

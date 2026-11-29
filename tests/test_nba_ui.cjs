@@ -181,3 +181,13 @@ test('dip entry signals render with their status and stay escaped',()=>{
   g.dip_entry.status='missed';assert.ok(ui.dipEntryMarkup(g).includes('price fell too far'));
   assert.equal(ui.dipEntryMarkup(game()),'');
 });
+test('today plan lists games by action and the card shows the same tag',()=>{
+  const day=new Date(now).toISOString().slice(0,10),s={...snapshot,board_today:day};
+  const a=game();a.date=day;a.plan={action:'skip',headline:'Skip: cold <team>'};
+  const b=game();b.game_id='2';b.date=day;b.plan={action:'watch',headline:'Watch DAL',detail:'dip'};
+  const html=ui.planMarkup([a,b],s,now);
+  assert.ok(html.indexOf('Watch DAL')<html.indexOf('Skip: cold'),'actionable rows first');
+  assert.ok(html.includes('Skip: cold &lt;team&gt;'));assert.ok(html.includes('data-plan-game="2"'));
+  assert.ok(ui.card(b,s,now).includes('nba-plan-tag watch'));
+  assert.ok(ui.planMarkup([],s,now).includes('No upcoming'));
+});
