@@ -319,6 +319,7 @@ def dip_entry(game, now, pregame):
 
 
 ORDER = ('buy', 'watch', 'check', 'wait', 'pass', 'skip')
+SIZE_FRACTION = .02   # quarter Kelly from the dip-entry backtest (full Kelly about 7%); 20-25% per bet went broke in most simulations
 
 
 def game_plan(game, now):
@@ -327,7 +328,8 @@ def game_plan(game, now):
     if phase in ('final', 'postponed', 'canceled'):
         return None
     c = lambda v: '%.0f¢' % (v*100)
-    plan = lambda action, headline, detail='': {'action': action, 'headline': headline, 'detail': detail}
+    plan = lambda action, headline, detail='': {'action': action, 'headline': headline, 'detail': detail,
+                                                **({'size_fraction': SIZE_FRACTION} if action in ('buy', 'watch') else {})}
     if phase == 'started':
         d = game.get('dip_entry')
         if d and d['status'] == 'buy':

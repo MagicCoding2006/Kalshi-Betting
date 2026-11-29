@@ -115,13 +115,13 @@ const NBAView = (() => {
   }
   const PLAN_ORDER=['buy','watch','check','wait','pass','skip'];
   function planTag(game){const a=game.plan?.action;return PLAN_ORDER.includes(a)?`<span class="nba-plan-tag ${a}">${a.toUpperCase()}</span>`:'';}
-  function planMarkup(games,snapshot,now){
+  function planMarkup(games,snapshot,now,bankroll=null){
     const today=snapshot.board_today||localDay(now),next=new Date(today+'T12:00:00');next.setDate(next.getDate()+1);const tomorrow=localDay(next);
     const group=(day,label)=>{
       const rows=(games||[]).filter(g=>g.plan&&(g.date||localDay(g.tipoff))===day&&PLAN_ORDER.includes(g.plan.action))
         .sort((a,b)=>PLAN_ORDER.indexOf(a.plan.action)-PLAN_ORDER.indexOf(b.plan.action)||epoch(a.tipoff)-epoch(b.tipoff));
       if(!rows.length)return '';
-      return `<h3 class="nba-plan-day">${label}</h3>`+rows.map(g=>`<button type="button" class="nba-plan-row ${esc(g.plan.action)}" data-plan-game="${esc(g.game_id)}">${planTag(g)}<span class="nba-plan-game">${esc(g.away)} @ ${esc(g.home)}<small>${esc(new Date(g.tipoff).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}))}${g.game_phase==='started'?' · live':''}</small></span><span class="nba-plan-text"><strong>${esc(g.plan.headline)}</strong>${g.plan.detail?`<small>${esc(g.plan.detail)}</small>`:''}</span></button>`).join('');
+      return `<h3 class="nba-plan-day">${label}</h3>`+rows.map(g=>`<button type="button" class="nba-plan-row ${esc(g.plan.action)}" data-plan-game="${esc(g.game_id)}">${planTag(g)}<span class="nba-plan-game">${esc(g.away)} @ ${esc(g.home)}<small>${esc(new Date(g.tipoff).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}))}${g.game_phase==='started'?' · live':''}</small></span><span class="nba-plan-text"><strong>${esc(g.plan.headline)}</strong>${g.plan.detail?`<small>${esc(g.plan.detail)}</small>`:''}${['buy','watch'].includes(g.plan.action)&&finite(g.plan.size_fraction)?`<small class="nba-plan-size">Bet about ${finite(bankroll)&&bankroll>0?money(bankroll*g.plan.size_fraction)+' ('+(g.plan.size_fraction*100).toFixed(0)+'% of '+money(bankroll)+')':(g.plan.size_fraction*100).toFixed(0)+'% of your bankroll'} · ¼ Kelly</small>`:''}</span></button>`).join('');
     };
     const html=group(today,'Today')+group(tomorrow,'Tomorrow');
     return html||'<p class="nba-explanation">No upcoming or live games with a plan yet.</p>';
@@ -311,7 +311,7 @@ if(typeof document!=='undefined') {
   function renderBoard() {
     const s=view(),current=now();updateSummary();
     if(!state.snapshot)return;
-    const planList=$('nba-plan-list');if(planList)planList.innerHTML=NBAView.planMarkup(s.games||[],s,current);
+    const planList=$('nba-plan-list');if(planList)planList.innerHTML=NBAView.planMarkup(s.games||[],s,current,state.riskSettings?.equity);
     const games=NBAView.filtered(s.games||[],s,current,state);
     const slate=NBAView.filtered(s.games||[],s,current,{range:state.range,date:state.date});
     const shown=games.slice(0,state.visibleLimit);
@@ -526,7 +526,10 @@ if(typeof document!=='undefined') {
     }catch(error){$('nba-stop-error').textContent=error.message;}
   });
   $('nba-add-trade').addEventListener('click',()=>{const [id,ticker,side]=$('nba-trade-game').value.split('|');if(id&&ticker&&side)openFill(id,ticker+'|'+side);else $('nba-trade-game').focus();});
-  $('nba-open-sizing').addEventListener('click',()=>{$('nba-sizing-details').open=true;});
+  $('nba-open-sizing').addEventListener('click',()=>{$('nba-advanced').open=true;$('nba-sizing-details').open=true;});
+  // Simple view by default: research details inside cards show only while Advanced is open.
+  const syncAdvanced=()=>document.body.classList.toggle('nba-simple',!$('nba-advanced').open);
+  $('nba-advanced').addEventListener('toggle',syncAdvanced);syncAdvanced();
   const purchaseForm=$('nba-position-form');
   let purchaseSession=0,purchaseSequence=0,purchaseTimer=null,purchaseReadyKey=null,purchaseReadyAt=0,purchaseWarning='';
   function purchaseKey(){return JSON.stringify(Array.from(purchaseForm.elements).filter(e=>e.name).map(e=>[e.name,e.type==='checkbox'?e.checked:e.value]));}

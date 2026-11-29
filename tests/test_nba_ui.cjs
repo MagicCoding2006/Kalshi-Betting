@@ -191,3 +191,10 @@ test('today plan lists games by action and the card shows the same tag',()=>{
   assert.ok(ui.card(b,s,now).includes('nba-plan-tag watch'));
   assert.ok(ui.planMarkup([],s,now).includes('No upcoming'));
 });
+test('plan rows for BUY and WATCH show a quarter-Kelly bet size in dollars',()=>{
+  const day=new Date(now).toISOString().slice(0,10),s={...snapshot,board_today:day};
+  const g=game();g.date=day;g.plan={action:'watch',headline:'Watch DAL',size_fraction:.02};
+  assert.ok(ui.planMarkup([g],s,now,1000).includes('Bet about $20.00 (2% of $1,000.00)'));
+  assert.ok(ui.planMarkup([g],s,now).includes('2% of your bankroll'));
+  g.plan={action:'skip',headline:'Skip',size_fraction:.02};assert.ok(!ui.planMarkup([g],s,now,1000).includes('Bet about'));
+});
