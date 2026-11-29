@@ -12,8 +12,8 @@ from .quotes import load_quotes,contract_matches_game
 
 DEFAULTS={'equity':1000.,'cash':1000.,'other_exposure':0.,'sizing_mode':'scalp','scalp_hit_rate':None,
           'kelly_fraction':1.,'max_game_fraction':1.,'max_total_fraction':1.,'probability_buffer':.02,
-          'minimum_edge':.03,'stop_move':.05,'target_move':.10,'gap_move':.02,'max_contracts':10000,
-          'hold_minutes':20,'slippage':.005,'max_loss_fraction':None,'risk_loss_basis':'full_loss','max_model_market_gap':.15}
+          'minimum_edge':.03,'stop_move':.25,'target_move':.40,'gap_move':.02,'max_contracts':10000,
+          'hold_minutes':240,'slippage':.005,'max_loss_fraction':None,'risk_loss_basis':'full_loss','max_model_market_gap':.15}
 BOUNDS={'equity':(0,1e9),'cash':(0,1e9),'other_exposure':(0,1e9),'kelly_fraction':(0,1),
         'max_game_fraction':(0,1),'max_total_fraction':(0,1),'probability_buffer':(0,.25),
         'minimum_edge':(0,.5),'stop_move':(.01,.5),'target_move':(.01,.9),'hold_minutes':(1,240),'slippage':(0,.1)}

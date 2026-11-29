@@ -111,7 +111,20 @@ const NBAView = (() => {
     const context=`Book comparison: ${snapshot.quantity??10} contracts · Fees + ${cents(snapshot.slippage_buffer??.005)} buffer`;
     const bar=shown?`<div class="nba-model-bars"><span>${esc(game.away)}</span><meter min="0" max="1" value="${shown.prediction.away_win_probability}" aria-label="${esc(name(game.away))} pregame win probability">${pct(shown.prediction.away_win_probability)}</meter><span>${esc(game.home)}</span></div>`:'';
     const explanation=shown?.kind==='provisional'?'Latest-history preview with scheduled rest. Intervening results are unknown; executable edges remain unavailable.':shown&&!future(game,now)?(shown.kind==='pregame_replay'?'Pregame replay using only results known before tipoff.':shown.kind==='historical_test'?'Historical pregame test replay from the frozen checkpoint.':'Saved pregame forecast, retained after tipoff.')+' This is not an in-play estimate.':waitingReason(game,snapshot,now);
-    return `<article data-game-id="${esc(game.game_id)}" class="nba-game ${finite(edge)&&edge>=(snapshot.min_edge??.03)?'has-edge':''}"><div class="nba-game-head"><span class="nba-tipoff">${esc(time)}${game.neutral?' · NEUTRAL':''}</span><span class="nba-badge ${badge.wait?'wait':''}">${esc(badge.label)}</span></div><div class="nba-matchup"><span class="nba-team-symbol" aria-hidden="true">${esc(game.away)}</span><div><h3 class="nba-matchup-title">${esc(game.away)} <span>at</span> ${esc(game.home)}</h3><p class="nba-venue">${esc(game.venue||'Venue not supplied')}</p></div><span class="nba-team-symbol home" aria-hidden="true">${esc(game.home)}</span></div>${redFlagsMarkup(game)}${scoreline}${liveModelMarkup(game,snapshot)}${priceTable(game,snapshot,now)}${availabilityMarkup(game)}${riskMarkup}<div class="nba-game-foot"><span class="nba-game-context">${context}</span><button class="nba-inspect" data-inspect="${esc(game.game_id)}" aria-label="Details for ${esc(name(game.away))} at ${esc(name(game.home))}">Details</button></div>${ready?'':`<p class="nba-availability">${esc(explanation)}</p>`}${bar}</article>`;
+    return `<article data-game-id="${esc(game.game_id)}" class="nba-game ${finite(edge)&&edge>=(snapshot.min_edge??.03)?'has-edge':''}"><div class="nba-game-head"><span class="nba-tipoff">${esc(time)}${game.neutral?' · NEUTRAL':''}</span>${planTag(game)}<span class="nba-badge ${badge.wait?'wait':''}">${esc(badge.label)}</span></div><div class="nba-matchup"><span class="nba-team-symbol" aria-hidden="true">${esc(game.away)}</span><div><h3 class="nba-matchup-title">${esc(game.away)} <span>at</span> ${esc(game.home)}</h3><p class="nba-venue">${esc(game.venue||'Venue not supplied')}</p></div><span class="nba-team-symbol home" aria-hidden="true">${esc(game.home)}</span></div>${redFlagsMarkup(game)}${scoreline}${dipEntryMarkup(game)}${liveModelMarkup(game,snapshot)}${priceTable(game,snapshot,now)}${availabilityMarkup(game)}${riskMarkup}<div class="nba-game-foot"><span class="nba-game-context">${context}</span><button class="nba-inspect" data-inspect="${esc(game.game_id)}" aria-label="Details for ${esc(name(game.away))} at ${esc(name(game.home))}">Details</button></div>${ready?'':`<p class="nba-availability">${esc(explanation)}</p>`}${bar}</article>`;
+  }
+  const PLAN_ORDER=['buy','watch','check','wait','pass','skip'];
+  function planTag(game){const a=game.plan?.action;return PLAN_ORDER.includes(a)?`<span class="nba-plan-tag ${a}">${a.toUpperCase()}</span>`:'';}
+  function planMarkup(games,snapshot,now,bankroll=null){
+    const today=snapshot.board_today||localDay(now),next=new Date(today+'T12:00:00');next.setDate(next.getDate()+1);const tomorrow=localDay(next);
+    const group=(day,label)=>{
+      const rows=(games||[]).filter(g=>g.plan&&(g.date||localDay(g.tipoff))===day&&PLAN_ORDER.includes(g.plan.action))
+        .sort((a,b)=>PLAN_ORDER.indexOf(a.plan.action)-PLAN_ORDER.indexOf(b.plan.action)||epoch(a.tipoff)-epoch(b.tipoff));
+      if(!rows.length)return '';
+      return `<h3 class="nba-plan-day">${label}</h3>`+rows.map(g=>`<button type="button" class="nba-plan-row ${esc(g.plan.action)}" data-plan-game="${esc(g.game_id)}">${planTag(g)}<span class="nba-plan-game">${esc(g.away)} @ ${esc(g.home)}<small>${esc(new Date(g.tipoff).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}))}${g.game_phase==='started'?' · live':''}</small></span><span class="nba-plan-text"><strong>${esc(g.plan.headline)}</strong>${g.plan.detail?`<small>${esc(g.plan.detail)}</small>`:''}${['buy','watch'].includes(g.plan.action)&&finite(g.plan.size_fraction)?`<small class="nba-plan-size">Bet about ${finite(bankroll)&&bankroll>0?money(bankroll*g.plan.size_fraction)+' ('+(g.plan.size_fraction*100).toFixed(0)+'% of '+money(bankroll)+')':(g.plan.size_fraction*100).toFixed(0)+'% of your bankroll'} · ¼ Kelly</small>`:''}</span></button>`).join('');
+    };
+    const html=group(today,'Today')+group(tomorrow,'Tomorrow');
+    return html||'<p class="nba-explanation">No upcoming or live games with a plan yet.</p>';
   }
   function redFlagsMarkup(game){
     const r=game.red_flags;if(!r||!['skip','caution','clear','unchecked'].includes(r.verdict))return '';
@@ -126,6 +139,13 @@ const NBAView = (() => {
       return `<div class="nba-absence-team"><span class="nba-absence-code">${esc(code)}<small>${esc(t.out_minutes)} min out</small></span><div class="nba-absence-list">${chips}</div></div>`;
     }).join('');
     return `<section class="nba-red-flags ${esc(r.verdict)}" aria-label="Pregame red flags"><div class="nba-red-flags-head"><span class="nba-verdict">${label}</span><span class="nba-red-flags-side">${side}</span></div>${flags?`<ul>${flags}</ul>`:''}${absences?`<div class="nba-absences"><p class="nba-absences-title">Key players missing or questionable</p>${absences}</div>`:''}</section>`;
+  }
+  function dipEntryMarkup(game){
+    const d=game.dip_entry;if(!d||!['buy','watching','missed','expired'].includes(d.status))return '';
+    const style={buy:'clear',watching:'caution',missed:'unchecked',expired:'unchecked'}[d.status];
+    const label={buy:'Dip entry · buy signal',watching:'Dip entry · watching',missed:'Dip entry · price fell too far',expired:'Dip entry · window closed'}[d.status];
+    const side=`Pregame: model ${pct(d.pregame_probability)} vs ${cents(d.pregame_ask)} · now ${finite(d.current_ask)?cents(d.current_ask):'—'}${d.status==='buy'?` · stop ${cents(d.stop)}`:''}`;
+    return `<section class="nba-red-flags ${style}" aria-label="Dip entry signal"><div class="nba-red-flags-head"><span class="nba-verdict">${label}</span><span class="nba-red-flags-side">${side}</span></div><ul><li class="nba-flag ${d.status==='buy'?'note':'caution'}"><strong>${esc(d.title)}</strong><span>${esc(d.detail)}</span><span>${esc(d.evidence)}</span></li></ul></section>`;
   }
   function availabilityMarkup(game){
     const safety=game.entry_safety,rotations=game.context?.rotations||{};
@@ -228,13 +248,20 @@ const NBAView = (() => {
     const rows=(report.policies||[]).map(p=>`<tr><th scope="row">${esc(labels[p.policy]||p.policy)}</th><td>${p.open_positions}</td><td>${p.closed_trades}</td><td>${matched?money(p.matched_net_pnl):'Awaiting complete cohort'}</td><td>${pct(p.matched_win_rate)}</td><td>${p.flagged_trades}</td></tr>`).join('');
     return `<div class="nba-model-stats"><div><span>Qualifying shared entries</span><strong>${report.entries}</strong></div><div><span>Fully completed comparisons</span><strong>${matched}</strong></div><div><span>Pending / unfilled entries</span><strong>${report.pending_entries} / ${report.unfilled_entry_attempts}</strong></div><div><span>Paper worker</span><strong>${report.worker_current?'Running':'Stopped / stale'}</strong></div></div><p class="nba-explanation">Unfunded replay of recorded observations; no orders are sent. Entries use ten contracts and at least three percentage points of estimated edge after costs. Exits use later observed bids, fees and slippage; price gaps can exceed the stop. Net results below compare only entries for which every policy has finished.</p><div class="nba-calibration-wrap"><table class="nba-calibration-table"><thead><tr><th scope="col">Exit policy</th><th scope="col">Open</th><th scope="col">Closed</th><th scope="col">Matched net P&amp;L</th><th scope="col">Matched win rate</th><th scope="col">Flagged closes</th></tr></thead><tbody>${rows}</tbody></table></div><p class="nba-explanation nba-season-method">Targets/stops refer to contract-price movement before fees. Non-hold exit policies have a 90-minute deadline; the partial-exit remainder holds to settlement. Quarter fair value is experimental and available only during observed end-Q1 and halftime breaks. This early study does not establish profitability.</p>`;
   }
-    return {names,name,esc,pct,cents,pp,money,age,future,localDay,estimateReady,displayPrediction,bestPurchase,bestEdge,reason,card,filtered,detail,redFlagsMarkup,seasonMarkup,inputsMarkup,contextMarkup,factorMarkup,recordingMarkup,paperMarkup,availabilityMarkup,healthMarkup,liveModelMarkup};
+    return {names,name,esc,pct,cents,pp,money,age,future,localDay,estimateReady,displayPrediction,bestPurchase,bestEdge,reason,card,filtered,detail,redFlagsMarkup,dipEntryMarkup,planMarkup,planTag,seasonMarkup,inputsMarkup,contextMarkup,factorMarkup,recordingMarkup,paperMarkup,availabilityMarkup,healthMarkup,liveModelMarkup};
 })();
 
 if(typeof module!=='undefined'&&module.exports)module.exports=NBAView;
 if(typeof document!=='undefined') {
   const $=id=>document.getElementById(id);
   const state={risk:null,riskSequence:0,riskSettings:{...NBARisk.defaults},riskPositions:[],riskHitRates:{},stopPlans:{},stopDraft:null,stopSequence:0,snapshot:null,model:null,catalog:null,optimization:null,backtest:null,backtestRead:0,seasonMode:'picks',checkpoint:'final',range:'today',date:NBAView.localDay(Date.now()),visibleLimit:40,received:0,filter:'all',search:'',sort:'tipoff',busy:false,error:null,selected:null,key:''};
+  document.addEventListener('click',event=>{
+    const row=event.target.closest('[data-plan-game]');if(!row)return;
+    const id=row.dataset.planGame,find=()=>[...document.querySelectorAll('article[data-game-id]')].find(a=>a.dataset.gameId===id);
+    let card=find();
+    if(!card){const g=state.snapshot?.games?.find(x=>x.game_id===id),today=state.snapshot?.board_today;showWholeDay(g&&today&&(g.date||'')>today?'tomorrow':'today');card=find();}
+    if(card){card.scrollIntoView({behavior:'smooth',block:'start'});card.classList.add('nba-plan-focus');setTimeout(()=>card.classList.remove('nba-plan-focus'),1600);}
+  });
   document.addEventListener('click',event=>{
     const button=event.target.closest('[data-game-video]');if(!button)return;
     const game=state.snapshot?.games?.find(g=>g.game_id===button.dataset.gameVideo),source=game&&NBARisk.videoSource(game);
@@ -284,6 +311,7 @@ if(typeof document!=='undefined') {
   function renderBoard() {
     const s=view(),current=now();updateSummary();
     if(!state.snapshot)return;
+    const planList=$('nba-plan-list');if(planList)planList.innerHTML=NBAView.planMarkup(s.games||[],s,current,state.riskSettings?.equity);
     const games=NBAView.filtered(s.games||[],s,current,state);
     const slate=NBAView.filtered(s.games||[],s,current,{range:state.range,date:state.date});
     const shown=games.slice(0,state.visibleLimit);
@@ -365,6 +393,9 @@ if(typeof document!=='undefined') {
       if(saved){state.riskSettings={...NBARisk.defaults,...Object.fromEntries(Object.entries(saved.settings||{}).filter(([k])=>k in NBARisk.defaults))};state.riskPositions=Array.isArray(saved.positions)?saved.positions.filter(p=>p&&typeof p==='object'):[];state.riskHitRates=saved.hit_rates||{};state.stopPlans=saved.stop_plans&&typeof saved.stop_plans==='object'?saved.stop_plans:{};if(saved.version!==2){state.riskSettings={...state.riskSettings,sizing_mode:'scalp',scalp_hit_rate:null,kelly_fraction:1,max_game_fraction:1,max_total_fraction:1};saveRisk();}$('nba-risk-message').textContent='Planner restored. Choose your maximum loss per game and verify the scalp hit-rate assumption. Tracked positions are preserved.';}
     }catch(error){$('nba-risk-message').textContent='Saved planner values could not be read. Enter balances before using the example settings.';}
     for(const p of state.riskPositions){if(p.state!=='closed'&&p.dynamic_exits===undefined){p.dynamic_exits=true;p.dynamic_started_at=new Date().toISOString();p.initial_target_bid=p.target_bid;}}
+    // One-time upgrade of untouched old exit defaults (-5c stop, +10c target, 20 minutes) to the backtested -25c / +40c / 240 minutes.
+    const r=state.riskSettings,oldDefaults=r&&r.stop_move===.05&&r.target_move===.1&&r.hold_minutes===20;
+    if(oldDefaults){state.riskSettings={...r,stop_move:NBARisk.defaults.stop_move,target_move:NBARisk.defaults.target_move,hold_minutes:NBARisk.defaults.hold_minutes};saveRisk();}
     if(state.riskPositions.length)saveRisk();
     fillRiskForm();
   }
@@ -495,7 +526,10 @@ if(typeof document!=='undefined') {
     }catch(error){$('nba-stop-error').textContent=error.message;}
   });
   $('nba-add-trade').addEventListener('click',()=>{const [id,ticker,side]=$('nba-trade-game').value.split('|');if(id&&ticker&&side)openFill(id,ticker+'|'+side);else $('nba-trade-game').focus();});
-  $('nba-open-sizing').addEventListener('click',()=>{$('nba-sizing-details').open=true;});
+  $('nba-open-sizing').addEventListener('click',()=>{$('nba-advanced').open=true;$('nba-sizing-details').open=true;});
+  // Simple view by default: research details inside cards show only while Advanced is open.
+  const syncAdvanced=()=>document.body.classList.toggle('nba-simple',!$('nba-advanced').open);
+  $('nba-advanced').addEventListener('toggle',syncAdvanced);syncAdvanced();
   const purchaseForm=$('nba-position-form');
   let purchaseSession=0,purchaseSequence=0,purchaseTimer=null,purchaseReadyKey=null,purchaseReadyAt=0,purchaseWarning='';
   function purchaseKey(){return JSON.stringify(Array.from(purchaseForm.elements).filter(e=>e.name).map(e=>[e.name,e.type==='checkbox'?e.checked:e.value]));}

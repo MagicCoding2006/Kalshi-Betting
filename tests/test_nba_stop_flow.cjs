@@ -24,7 +24,7 @@ function setup(saved=null){
     summary:{proposed_cost:0,proposed_fraction:0,existing_exposure:0,total_exposure_after:0,total_fraction_after:0,allocated_games:0,eligible_games:0},allocations:{},previews:{},reasons:{},
     contracts:[{game_id:'1',ticker:'NBA-1',yes_team:'BOS'}],positions:body.positions.map(p=>({...p,entry_cost:p.quantity*p.entry_price+p.entry_fees,max_loss:p.quantity*p.entry_price+p.entry_fees,status:'watching',quote_at:stamp()}))};
   }else if(url==='/api/nba/stop-plan'){
-   const body=JSON.parse(options.body);requests.push(body);const good=body.target_bid>=.7;
+   const body=JSON.parse(options.body);requests.push(body);const good=body.target_bid>=.7&&body.entry_price>=.5;
    data={...body,generated_at:stamp(),feasible:good,stop_bid:good?.59:null,net_at_stop:good?-5.38:null,net_at_target:good?5.85:.72,
     break_even_bid:.65,net_reward_risk:good?1.087:null,two_wins_one_loss:good?6.32:null,entry_fees:body.entry_fees??1.68,entry_fee_basis:body.entry_fees==null?'estimated':'entered',
     minimum_stop_distance:.01,history:{},gap_bid:good?.57:null,net_at_gap_stop:good?-7.4:null,full_loss:62.18,hold_minutes:body.settings.hold_minutes,
@@ -46,7 +46,7 @@ test('entry calculator survives refresh, rejects a poor scalp, saves without cas
  const x=setup();try{
   await flush();x.w.document.querySelector('[data-stop-game="1"]').click();
   const form=x.el('nba-stop-form');x.input(form,'entry_price','60');x.input(form,'quantity','100');
-  assert.equal(form.elements.target_bid.value,'70','Entry updates the default target');
+  assert.equal(form.elements.target_bid.value,'99','Entry updates the default target (+40c, capped at 99c)');
   x.el('nba-refresh').click();await flush();assert.equal(form.elements.entry_price.value,'60');assert.ok(x.el('nba-stop-dialog').open);
   x.input(form,'target_bid','65');x.submit(form);await flush();
   assert.equal(x.el('nba-stop-save').disabled,true);assert.match(x.el('nba-stop-result').textContent,/does not meet/);
@@ -132,7 +132,7 @@ test('two-number purchase entry accepts dollar prices, estimates fees, and saves
   assert.equal(x.stored(),null);assert.ok(!x.el('nba-sizing-details').open);
   x.submit(f);await flush();
   const p=x.stored().positions[0];assert.equal(p.quantity,11);assert.equal(p.entry_price,.43);assert.equal(p.side,'no');assert.equal(p.quantity_estimated,true);
-  assert.equal(p.reported_amount,5);assert.equal(p.entry_fees,.19);assert.equal(p.stop_bid,.38);assert.equal(p.target_bid,.53);
+  assert.equal(p.reported_amount,5);assert.equal(p.entry_fees,.19);assert.equal(p.stop_bid,.18);assert.equal(p.target_bid,.83);
   assert.match(p.exit_plan_warning,/needs review/);assert.equal(x.stored().settings.cash,1000,'Estimated fills do not silently alter account cash');
   assert.equal(x.requests.at(-1).entry_price,.43);assert.equal(x.requests.at(-1).side,'no');
   assert.match(x.el('nba-risk-held').textContent,/estimated cost/);assert.match(x.el('nba-risk-held').textContent,/needs review/);

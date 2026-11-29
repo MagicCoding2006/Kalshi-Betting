@@ -174,3 +174,27 @@ test('red flags render a skip verdict with key absences, and the filter hides sk
   assert.deepEqual(ui.filtered([g,ok,game()],snapshot,now,{filter:'unflagged'}).map(x=>x.game_id),['2']);
   assert.equal(ui.redFlagsMarkup(game()),'');
 });
+test('dip entry signals render with their status and stay escaped',()=>{
+  const g=game();g.dip_entry={status:'buy',team:'DAL',pregame_ask:.45,pregame_probability:.6,current_ask:.34,stop:.14,title:'Dip entry: DAL at 34¢',detail:'Buy <now>',evidence:'Backtest'};
+  const html=ui.card(g,snapshot,now);
+  assert.ok(html.includes('Dip entry · buy signal'));assert.ok(html.includes('stop 14.0¢'));assert.ok(html.includes('Buy &lt;now&gt;'));
+  g.dip_entry.status='missed';assert.ok(ui.dipEntryMarkup(g).includes('price fell too far'));
+  assert.equal(ui.dipEntryMarkup(game()),'');
+});
+test('today plan lists games by action and the card shows the same tag',()=>{
+  const day=new Date(now).toISOString().slice(0,10),s={...snapshot,board_today:day};
+  const a=game();a.date=day;a.plan={action:'skip',headline:'Skip: cold <team>'};
+  const b=game();b.game_id='2';b.date=day;b.plan={action:'watch',headline:'Watch DAL',detail:'dip'};
+  const html=ui.planMarkup([a,b],s,now);
+  assert.ok(html.indexOf('Watch DAL')<html.indexOf('Skip: cold'),'actionable rows first');
+  assert.ok(html.includes('Skip: cold &lt;team&gt;'));assert.ok(html.includes('data-plan-game="2"'));
+  assert.ok(ui.card(b,s,now).includes('nba-plan-tag watch'));
+  assert.ok(ui.planMarkup([],s,now).includes('No upcoming'));
+});
+test('plan rows for BUY and WATCH show a quarter-Kelly bet size in dollars',()=>{
+  const day=new Date(now).toISOString().slice(0,10),s={...snapshot,board_today:day};
+  const g=game();g.date=day;g.plan={action:'watch',headline:'Watch DAL',size_fraction:.02};
+  assert.ok(ui.planMarkup([g],s,now,1000).includes('Bet about $20.00 (2% of $1,000.00)'));
+  assert.ok(ui.planMarkup([g],s,now).includes('2% of your bankroll'));
+  g.plan={action:'skip',headline:'Skip',size_fraction:.02};assert.ok(!ui.planMarkup([g],s,now,1000).includes('Bet about'));
+});

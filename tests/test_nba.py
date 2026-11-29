@@ -52,6 +52,18 @@ class NBADataTests(unittest.TestCase):
         self.assertEqual(original[0]['features'], changed[0]['features'])
         self.assertEqual(set(original[0]['features']), set(FEATURE_NAMES))
 
+    def test_rolling_windows_use_only_the_predicted_season(self):
+        last = [game(i * 2) for i in range(12)]          # 2025 season, BOS +7 every game
+        state = state_at(last, datetime(2025, 6, 1, tzinfo=timezone.utc))
+        opener = fixture(300, season=2026)
+        values, profiles = state.features(opener)
+        self.assertEqual(profiles['home']['games'], 12)      # still eligible (history exists)
+        self.assertEqual(profiles['home']['season_games'], 0)
+        self.assertEqual(values['ortg_10_diff'], 0.)         # no current-season games: neutral prior only
+        self.assertGreater(values['elo_diff'], 0)            # Elo still carries last season
+        same, _ = state.features(fixture(30))                # a 2025 fixture still sees 2025 games
+        self.assertGreater(same['ortg_10_diff'], 0)
+
     def test_box_is_unavailable_until_declared_availability_time(self):
         g = game()
         at = datetime.fromisoformat(g['available_at'])

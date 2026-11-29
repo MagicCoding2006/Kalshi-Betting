@@ -11,6 +11,12 @@ PRIORS = {'ortg': 110., 'drtg': 110., 'efg': .52, 'opp_efg': .52, 'tov_rate': .1
           'opp_tov_rate': .14, 'orb_rate': .23, 'opp_orb_rate': .23, 'ftr': .25,
           'opp_ftr': .25, 'three_rate': .38, 'possessions': 100.}
 WINDOWS = (10, 30)
+# Rolling efficiency windows count only games from the season being predicted.
+# Early in a season a 30-game window was otherwise mostly last season's team.
+# Held-out 2024-25 / 2025-26 first-25-game log loss: 0.622 -> 0.612 with this
+# setting (offline study, Nov 2026); full seasons also improved slightly. Elo
+# still carries 75% of last season's rating and counts games from any season.
+PRIOR_SEASON_WEIGHT = 0.
 FEATURE_NAMES = ['elo_diff', 'home_court', 'rest_diff', 'home_b2b', 'away_b2b',
                  'home_three_in_four', 'away_three_in_four', 'games_last7_diff']
 FEATURE_NAMES += [f'{metric}_{window}_diff' for window in WINDOWS for metric in PRIORS]
@@ -54,8 +60,8 @@ class FeatureState:
         self.elo[h] += shift
         self.elo[a] -= shift
         for own, opp, code in [('home_stats', 'away_stats', h), ('away_stats', 'home_stats', a)]:
-            self.history[code].append({'date': game['date'], 'metrics': metrics(game[own], game[opp]),
-                                       'game_id': game['game_id']})
+            self.history[code].append({'date': game['date'], 'season': game['season'],
+                                       'metrics': metrics(game[own], game[opp]), 'game_id': game['game_id']})
 
     def rating(self, code, season):
         return 1500 + .75 ** max(0, season - (self.season or season)) * (self.elo[code] - 1500)
@@ -64,21 +70,24 @@ class FeatureState:
         delta = self.rating(fixture['home'], fixture['season']) - self.rating(fixture['away'], fixture['season'])
         return 1 / (1 + 10 ** (-(delta + (0 if fixture['neutral'] else 65)) / 400))
 
-    def profile(self, code, day):
+    def profile(self, code, day, season=None):
         games = [g for g in self.history[code] if 0 < (day - date.fromisoformat(g['date'])).days <= 365]
         days = [(day - date.fromisoformat(g['date'])).days for g in games]
-        profile = {'games': len(games), 'rest': min(7, max(0, min(days) - 1)) if days else 7,
+        current = [g for g in games if season is None or g.get('season', season) == season]
+        profile = {'games': len(games), 'season_games': len(current), 'rest': min(7, max(0, min(days) - 1)) if days else 7,
                    'b2b': int(1 in days), 'three_in_four': int(sum(d <= 3 for d in days) >= 2),
                    'last7': sum(d <= 6 for d in days), 'last_game': games[-1]['date'] if games else None}
         for window in WINDOWS:
             recent = games[-window:]
+            weights = [1. if season is None or g.get('season', season) == season else PRIOR_SEASON_WEIGHT for g in recent]
             for metric, prior in PRIORS.items():
-                profile[f'{metric}_{window}'] = (sum(g['metrics'][metric] for g in recent) + 5 * prior) / (len(recent) + 5)
+                profile[f'{metric}_{window}'] = ((sum(w * g['metrics'][metric] for w, g in zip(weights, recent)) + 5 * prior)
+                                                 / (sum(weights) + 5))
         return profile
 
     def features(self, fixture):
         day = date.fromisoformat(fixture['date'])
-        h, a = self.profile(fixture['home'], day), self.profile(fixture['away'], day)
+        h, a = self.profile(fixture['home'], day, fixture['season']), self.profile(fixture['away'], day, fixture['season'])
         values = {'elo_diff': self.rating(fixture['home'], fixture['season']) - self.rating(fixture['away'], fixture['season']),
                   'home_court': int(not fixture['neutral']), 'rest_diff': h['rest'] - a['rest'],
                   'home_b2b': h['b2b'], 'away_b2b': a['b2b'],
